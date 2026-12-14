@@ -5,7 +5,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
-from pipeline import ask_claude
+from pipeline import ask_claude, quick_search
 
 app = FastAPI(title="UK HS Code Chatbot")
 
@@ -16,6 +16,7 @@ sessions = {}
 class ChatRequest(BaseModel):
     message: str = Field(min_length=1)
     session_id: str | None = None
+    deep_think: bool = True
 
 
 class ChatResponse(BaseModel):
@@ -31,6 +32,16 @@ def home():
 @app.post("/chat", response_model=ChatResponse)
 def chat(request: ChatRequest):
     session_id = request.session_id or str(uuid.uuid4())
+
+    # Quick mode: heading from Claude, then list every HS6 and UK code under it.
+    # It is one-shot, so it doesn't use or change the conversation.
+    if not request.deep_think:
+        try:
+            reply = quick_search(request.message)
+        except Exception as e:
+            raise HTTPException(status_code=500, detail=str(e))
+        return ChatResponse(session_id=session_id, reply=reply)
+
     messages = sessions.setdefault(session_id, [])
 
     start = len(messages)

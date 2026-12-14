@@ -1,7 +1,20 @@
+import re
+
 from client import client, MODEL
 from db import fetch_all
 
 MAX_TOOL_CALLS = 10
+
+QUICK_PROMPT = (
+    "You are a customs classification assistant. "
+    "Given a product description, reply with only its 4-digit HS heading code "
+    "(for example: 6109). Do not add any other text."
+)
+TOP_CODES_PROMPT = (
+    "You are a customs classification assistant. "
+    "From the list of UK commodity codes, pick the 4 that best match the product, best match first. "
+    "Reply with only the 10-digit codes, one per line. Do not add any other text."
+)
 
 SYSTEM_PROMPT = """You are a UK customs classification assistant.
 Find the correct 10-digit UK commodity code for the product the user describes.
@@ -73,6 +86,92 @@ def search_uk(hs6_code):
         (start, start + 9999),
     )
 
+
+# ---------- Quick mode (deep think off) ----------
+
+def get_heading(query):
+    response = client.messages.create(
+        model=MODEL,
+        max_tokens=1024,
+        system=QUICK_PROMPT,
+        output_config={"effort": "low"},
+        messages=[{"role": "user", "content": query}],
+    )
+    if response.stop_reason == "refusal":
+        return None
+
+    reply = "".join(b.text for b in response.content if b.type == "text")
+    match = re.search(r"\b\d{4}\b", reply)
+    return match.group() if match else None
+
+def pick_top_codes(query, uk_codes):
+    code_list = "\n".join(f"{code} - {description}" for code, description in uk_codes.items())
+
+    response = client.messages.create(
+        model=MODEL,
+        max_tokens=1024,
+        system=TOP_CODES_PROMPT,
+        output_config={"effort": "low"},
+        messages=[{"role": "user", "content": f"Product: {query}\n\nCodes:\n{code_list}"}],
+    )
+    reply = "".join(b.text for b in response.content if b.type == "text")
+
+    # Keep only codes that are really in the list, in Claude's order, no duplicates
+    top = []
+    for code in re.findall(r"\b\d{10}\b", reply):
+        if code in uk_codes and code not in top:
+            top.append(code)
+    return top[:4]
+
+
+def quick_search(query):
+    heading = get_heading(query)
+    if not heading:
+        return "I couldn't find an HS heading for that. Try describing the product in more detail."
+
+    # Collect every UK code under the heading: code -> description
+    uk_codes = {}
+    for row in search_hs6(heading):
+        for uk in search_uk(f"{row['hs_code']:06d}"):
+            uk_codes[f"{uk['hs_code']:010d}"] = uk["description"]
+
+    if not uk_codes:
+        return f"Heading {heading}: no UK codes found."
+
+    if len(uk_codes) <= 4:
+        top = list(uk_codes)
+    else:
+        top = pick_top_codes(query, uk_codes) or list(uk_codes)[:4]
+
+    lines = ["Top matches:"]
+    for number, code in enumerate(top, 1):
+        lines.append(f"{number}. {code} - {uk_codes[code]}")
+    return "\n".join(lines)
+
+# def quick_search(query):
+#     heading = get_heading(query)
+#     if not heading:
+#         return "I couldn't find an HS heading for that. Try describing the product in more detail."
+
+#     hs6_rows = search_hs6(heading)
+#     if not hs6_rows:
+#         return f"Heading {heading}: no HS6 codes found."
+
+#     lines = [f"Heading: {heading}"]
+#     for row in hs6_rows:
+#         hs6_code = f"{row['hs_code']:06d}"
+#         lines.append(f"\nHS6 {hs6_code} - {row['description']}")
+
+#         uk_rows = search_uk(hs6_code)
+#         if not uk_rows:
+#             lines.append("  No UK codes found.")
+#         for uk in uk_rows:
+#             lines.append(f"  {uk['hs_code']:010d} - {uk['description']}")
+
+#     return "\n".join(lines)
+
+
+# ---------- Deep think mode ----------
 
 def run_tool(name, tool_input):
     if name == "search_hs6":

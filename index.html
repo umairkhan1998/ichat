@@ -141,6 +141,23 @@
 
     /* Footer */
     .footer { padding: 14px 16px 12px; border-top: 1px solid #ebecf3; }
+
+    /* Deep think (brain) button */
+    .brain-button {
+      flex-shrink: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: 40px;
+      border: 1px solid #d5d7e2;
+      border-radius: 4px;
+      background: #fff;
+      color: #9a9db0;
+      cursor: pointer;
+    }
+    .brain-button svg { width: 20px; height: 20px; }
+    .brain-button:hover { border-color: #2563eb; }
+    .brain-button.active { border-color: #2563eb; background: #e8effd; color: #2563eb; }
     .input-row { display: flex; gap: 8px; }
     .input-row input {
       flex: 1;
@@ -235,6 +252,14 @@
     <div class="footer">
       <form class="input-row" id="chat-form">
         <input id="message-input" type="text" placeholder="Ask iBot..." autocomplete="off">
+        <button class="brain-button active" id="brain-button" type="button" title="Deep think: on">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 5a3 3 0 1 0-5.997.125 4 4 0 0 0-2.526 5.77 4 4 0 0 0 .556 6.588A4 4 0 1 0 12 18Z"/>
+            <path d="M12 5a3 3 0 1 1 5.997.125 4 4 0 0 1 2.526 5.77 4 4 0 0 1-.556 6.588A4 4 0 1 1 12 18Z"/>
+            <path d="M15 13a4.5 4.5 0 0 1-3-4 4.5 4.5 0 0 1-3 4"/>
+            <path d="M12 5v13"/>
+          </svg>
+        </button>
         <button class="send-button" id="send-button" type="submit">Send</button>
       </form>
       <p class="disclaimer">Answers come from official tariff data. Verify before you file.</p>
@@ -254,13 +279,31 @@
     const form = document.getElementById("chat-form");
     const input = document.getElementById("message-input");
     const sendButton = document.getElementById("send-button");
+    const brainButton = document.getElementById("brain-button");
 
     let sessionId = null;
+    let deepThink = true;
+
+    // Brain button: on = asks questions and picks one code, off = quick list of all codes
+    brainButton.addEventListener("click", () => {
+      deepThink = !deepThink;
+      brainButton.classList.toggle("active", deepThink);
+      brainButton.title = deepThink ? "Deep think: on" : "Deep think: off";
+    });
 
     function addMessage(text, type) {
       const div = document.createElement("div");
       div.className = "message " + type;
-      div.textContent = text;
+      if (type === "bot") {
+        // Escape HTML, then turn **text** into bold
+        const escaped = text
+          .replace(/&/g, "&amp;")
+          .replace(/</g, "&lt;")
+          .replace(/>/g, "&gt;");
+        div.innerHTML = escaped.replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>");
+      } else {
+        div.textContent = text;
+      }
       messages.appendChild(div);
       chatBody.scrollTop = chatBody.scrollHeight;
       return div;
@@ -278,7 +321,7 @@
         const response = await fetch("/chat", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ message: text, session_id: sessionId }),
+          body: JSON.stringify({ message: text, session_id: sessionId, deep_think: deepThink }),
         });
         const data = await response.json();
 
