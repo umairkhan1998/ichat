@@ -4,6 +4,7 @@ from client import client, MODEL
 from db import fetch_all
 
 MAX_TOOL_CALLS = 10
+TOP_N = 2  
 
 QUICK_PROMPT = (
     "You are a customs classification assistant. "
@@ -12,7 +13,7 @@ QUICK_PROMPT = (
 )
 TOP_CODES_PROMPT = (
     "You are a customs classification assistant. "
-    "From the list of UK commodity codes, pick the 4 that best match the product, best match first. "
+    f"From the list of UK commodity codes, pick the {TOP_N} that best match the product, best match first. "
     "Reply with only the 10-digit codes, one per line. Do not add any other text."
 )
 
@@ -121,7 +122,7 @@ def pick_top_codes(query, uk_codes):
     for code in re.findall(r"\b\d{10}\b", reply):
         if code in uk_codes and code not in top:
             top.append(code)
-    return top[:4]
+    return top[:TOP_N]
 
 
 def quick_search(query):
@@ -138,10 +139,10 @@ def quick_search(query):
     if not uk_codes:
         return f"Heading {heading}: no UK codes found."
 
-    if len(uk_codes) <= 4:
+    if len(uk_codes) <= TOP_N:
         top = list(uk_codes)
     else:
-        top = pick_top_codes(query, uk_codes) or list(uk_codes)[:4]
+        top = pick_top_codes(query, uk_codes) or list(uk_codes)[:TOP_N]
 
     lines = ["Top matches:"]
     for number, code in enumerate(top, 1):
