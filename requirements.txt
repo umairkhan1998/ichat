@@ -3,3 +3,5 @@ python-dotenv
 psycopg[binary]
 fastapi
 uvicorn
+langgraph
+langchain-anthropic

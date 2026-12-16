@@ -315,15 +315,37 @@
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ message: text, session_id: sessionId, deep_think: deepThink }),
         });
-        const data = await response.json();
-
         if (!response.ok) {
+          const data = await response.json().catch(() => ({}));
           throw new Error(typeof data.detail === "string" ? data.detail : "Something went wrong.");
         }
 
-        sessionId = data.session_id;
-        typing.remove();
-        addMessage(data.reply, "bot");
+        sessionId = response.headers.get("X-Session-Id");
+
+        // Show the reply piece by piece as it arrives
+        const reader = response.body.getReader();
+        const decoder = new TextDecoder();
+        let reply = "";
+        let botMessage = null;
+
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          reply += decoder.decode(value, { stream: true });
+
+          if (!botMessage) {
+            typing.remove();
+            botMessage = addMessage("", "bot");
+          }
+          botMessage.innerHTML = reply
+            .replace(/&/g, "&amp;")
+            .replace(/</g, "&lt;")
+            .replace(/>/g, "&gt;")
+            .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>");
+          chatBody.scrollTop = chatBody.scrollHeight;
+        }
+
+        if (!botMessage) throw new Error("No reply received.");
       } catch (error) {
         typing.remove();
         addMessage("Error: " + error.message, "bot error");

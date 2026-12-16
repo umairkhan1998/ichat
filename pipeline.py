@@ -1,4 +1,10 @@
 import re
+from langchain_anthropic import ChatAnthropic
+from langchain_core.messages import SystemMessage
+from langchain_core.tools import tool
+from langgraph.errors import GraphRecursionError
+from langgraph.graph import START, MessagesState, StateGraph
+from langgraph.prebuilt import ToolNode, tools_condition
 
 from client import client, MODEL
 from db import fetch_all
@@ -36,31 +42,8 @@ Code: <10-digit code>
 Description: <UK description>
 Reason: <one or two sentences>"""
 
-TOOLS = [
-    {
-        "name": "search_hs6",
-        "description": "Get all 6-digit HS codes and descriptions under a 4-digit HS heading.",
-        "input_schema": {
-            "type": "object",
-            "properties": {
-                "heading": {"type": "string", "description": "4-digit HS heading, e.g. 6109 or 0101"},
-            },
-            "required": ["heading"],
-        },
-    },
-    {
-        "name": "search_uk",
-        "description": "Get all 10-digit UK commodity codes and descriptions under a 6-digit HS code.",
-        "input_schema": {
-            "type": "object",
-            "properties": {
-                "hs6_code": {"type": "string", "description": "6-digit HS code, e.g. 610910"},
-            },
-            "required": ["hs6_code"],
-        },
-    },
-]
 
+# Search function for fetching HS6 and UK codes from the database.
 
 def search_hs6(heading):
     if not (heading.isdigit() and len(heading) == 4):
@@ -88,7 +71,7 @@ def search_uk(hs6_code):
     )
 
 
-# ---------- Quick mode (deep think off) ----------
+# Quick mode 
 
 def get_heading(query):
     response = client.messages.create(
@@ -126,9 +109,13 @@ def pick_top_codes(query, uk_codes):
 
 
 def quick_search(query):
+    """Yield the reply in steps, so the heading shows before the top matches are ready."""
     heading = get_heading(query)
     if not heading:
-        return "I couldn't find an HS heading for that. Try describing the product in more detail."
+        yield "I couldn't find an HS heading for that. Try describing the product in more detail."
+        return
+
+    yield f"Heading: {heading}\n\n"
 
     # Collect every UK code under the heading: code -> description
     uk_codes = {}
@@ -137,7 +124,8 @@ def quick_search(query):
             uk_codes[f"{uk['hs_code']:010d}"] = uk["description"]
 
     if not uk_codes:
-        return f"Heading {heading}: no UK codes found."
+        yield "No UK codes found under this heading."
+        return
 
     if len(uk_codes) <= TOP_N:
         top = list(uk_codes)
@@ -147,89 +135,75 @@ def quick_search(query):
     lines = ["Top matches:"]
     for number, code in enumerate(top, 1):
         lines.append(f"{number}. {code} - {uk_codes[code]}")
-    return "\n".join(lines)
-
-# def quick_search(query):
-#     heading = get_heading(query)
-#     if not heading:
-#         return "I couldn't find an HS heading for that. Try describing the product in more detail."
-
-#     hs6_rows = search_hs6(heading)
-#     if not hs6_rows:
-#         return f"Heading {heading}: no HS6 codes found."
-
-#     lines = [f"Heading: {heading}"]
-#     for row in hs6_rows:
-#         hs6_code = f"{row['hs_code']:06d}"
-#         lines.append(f"\nHS6 {hs6_code} - {row['description']}")
-
-#         uk_rows = search_uk(hs6_code)
-#         if not uk_rows:
-#             lines.append("  No UK codes found.")
-#         for uk in uk_rows:
-#             lines.append(f"  {uk['hs_code']:010d} - {uk['description']}")
-
-#     return "\n".join(lines)
+    yield "\n".join(lines)
 
 
-# ---------- Deep think mode ----------
+# Deep think
 
-def run_tool(name, tool_input):
-    if name == "search_hs6":
-        rows = search_hs6(tool_input["heading"])
-        lines = [f"{row['hs_code']:06d} - {row['description']}" for row in rows]
-    elif name == "search_uk":
-        rows = search_uk(tool_input["hs6_code"])
-        lines = [f"{row['hs_code']:010d} - {row['description']}" for row in rows]
-    else:
-        raise ValueError(f"Unknown tool: {name}")
+@tool("search_hs6")
+def search_hs6_tool(heading: str) -> str:
+    """Get all 6-digit HS codes and descriptions under a 4-digit HS heading, e.g. 6109 or 0101."""
+    print(f"  [searching search_hs6 {heading}]")
+    lines = [f"{row['hs_code']:06d} - {row['description']}" for row in search_hs6(heading)]
+    return "\n".join(lines) or "No codes found."
 
-    if not lines:
-        return "No codes found."
-    return "\n".join(lines)
+
+@tool("search_uk")
+def search_uk_tool(hs6_code: str) -> str:
+    """Get all 10-digit UK commodity codes and descriptions under a 6-digit HS code, e.g. 610910."""
+    print(f"  [searching search_uk {hs6_code}]")
+    lines = [f"{row['hs_code']:010d} - {row['description']}" for row in search_uk(hs6_code)]
+    return "\n".join(lines) or "No codes found."
+
+
+tools = [search_hs6_tool, search_uk_tool]
+model = ChatAnthropic(model=MODEL, max_tokens=16000,streaming=True).bind_tools(tools)
+
+
+def agent_node(state: MessagesState):
+    response = model.invoke([SystemMessage(SYSTEM_PROMPT)] + state["messages"])
+    if response.response_metadata.get("stop_reason") == "refusal":
+        raise RuntimeError("Claude can't help with that request.")
+    return {"messages": [response]}
+
+# compiling the graph with the agent and tools
+builder = StateGraph(MessagesState)   # creates the workflow, messsages defined as the state of the graph.
+builder.add_node("agent", agent_node) # create node called agent.
+builder.add_node("tools", ToolNode(tools, handle_tool_errors=True)) # create node responsble for handling tools.
+builder.add_edge(START, "agent") # start -> agent
+builder.add_conditional_edges("agent", tools_condition)  # tool call -> "tools", answer -> end
+builder.add_edge("tools", "agent")
+graph = builder.compile()
 
 
 def ask_claude(messages):
-    for _ in range(MAX_TOOL_CALLS):
-        response = client.messages.create(
-            model=MODEL,
-            max_tokens=16000,
-            system=SYSTEM_PROMPT,
-            tools=TOOLS,
-            messages=messages,
-        )
+    """Yield the reply text piece by piece as Claude writes it."""
+    final_state = None
+    try:
+        for mode, data in graph.stream(
+            {"messages": messages},
+            {"recursion_limit": 2 * MAX_TOOL_CALLS + 1},
+            stream_mode=["messages", "values"],
+        ):
+            if mode == "messages":
+                chunk, metadata = data
+                if metadata["langgraph_node"] == "agent" and chunk.text:
+                    yield chunk.text
+            else:
+                final_state = data
+    except GraphRecursionError:
+        raise RuntimeError("Too many searches without an answer. Try adding more details.")
 
-        if response.stop_reason == "refusal":
-            raise RuntimeError("Claude can't help with that request.")
+    messages[:] = final_state["messages"]
+# def ask_claude(messages):
+#     try:
+#         # Each search is 2 steps (agent + tools), plus 1 for the final answer
+#         result = graph.invoke({"messages": messages}, {"recursion_limit": 2 * MAX_TOOL_CALLS + 1})
+#     except GraphRecursionError:
+#         raise RuntimeError("Too many searches without an answer. Try adding more details.")
 
-        messages.append({"role": "assistant", "content": response.content})
-
-        if response.stop_reason != "tool_use":
-            return "".join(b.text for b in response.content if b.type == "text")
-
-        tool_results = []
-        for block in response.content:
-            if block.type != "tool_use":
-                continue
-
-            print(f"  [searching {block.name} {block.input}]")
-            try:
-                result = run_tool(block.name, block.input)
-                is_error = False
-            except Exception as e:
-                result = f"Error: {e}"
-                is_error = True
-
-            tool_results.append({
-                "type": "tool_result",
-                "tool_use_id": block.id,
-                "content": result,
-                "is_error": is_error,
-            })
-
-        messages.append({"role": "user", "content": tool_results})
-
-    raise RuntimeError("Too many searches without an answer. Try adding more details.")
+#     messages[:] = result["messages"]
+#     return result["messages"][-1].text
 
 
 def main():
