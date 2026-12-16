@@ -6,29 +6,107 @@ from langgraph.errors import GraphRecursionError
 from langgraph.graph import START, MessagesState, StateGraph
 from langgraph.prebuilt import ToolNode, tools_condition
 
+from psycopg import sql
+
 from client import client, MODEL
 from db import fetch_all
 
 MAX_TOOL_CALLS = 10
-TOP_N = 2  
+TOP_N = 2
+
+# Every country table in the tariff schema: table name -> (country name, digits in its codes)
+COUNTRIES = {
+    "ae": ("United Arab Emirates", 12),
+    "ag": ("Antigua and Barbuda", 8),
+    "ar": ("Argentina", 8),
+    "au": ("Australia", 8),
+    "bb": ("Barbados", 11),
+    "bd": ("Bangladesh", 8),
+    "bj": ("Benin", 10),
+    "bn": ("Brunei", 8),
+    "br": ("Brazil", 8),
+    "bs": ("Bahamas", 8),
+    "bt": ("Bhutan", 8),
+    "ca": ("Canada", 10),
+    "ch": ("Switzerland", 8),
+    "ci": ("Ivory Coast", 10),
+    "cl": ("Chile", 8),
+    "cn": ("China", 8),
+    "co": ("Colombia", 10),
+    "cr": ("Costa Rica", 10),
+    "dm": ("Dominica", 8),
+    "eu": ("European Union", 10),
+    "gd": ("Grenada", 8),
+    "hk": ("Hong Kong", 8),
+    "ht": ("Haiti", 8),
+    "ind": ("India", 8),
+    "jm": ("Jamaica", 10),
+    "jp": ("Japan", 9),
+    "ke": ("Kenya", 8),
+    "kn": ("Saint Kitts and Nevis", 8),
+    "kr": ("South Korea", 10),
+    "kz": ("Kazakhstan", 10),
+    "lc": ("Saint Lucia", 8),
+    "lk": ("Sri Lanka", 8),
+    "ma": ("Morocco", 10),
+    "mu": ("Mauritius", 8),
+    "mx": ("Mexico", 8),
+    "my": ("Malaysia", 10),
+    "ng": ("Nigeria", 10),
+    "no": ("Norway", 8),
+    "om": ("Oman", 12),
+    "pk": ("Pakistan", 8),
+    "pry": ("Paraguay", 8),
+    "qa": ("Qatar", 12),
+    "rs": ("Serbia", 10),
+    "ru": ("Russia", 10),
+    "rw": ("Rwanda", 8),
+    "sa": ("Saudi Arabia", 12),
+    "sg": ("Singapore", 8),
+    "shj": ("Sharjah", 8),
+    "sn": ("Senegal", 10),
+    "tw": ("Taiwan", 10),
+    "tz": ("Tanzania", 8),
+    "ua": ("Ukraine", 10),
+    "ug": ("Uganda", 8),
+    "uk": ("United Kingdom", 10),
+    "us": ("United States", 10),
+    "uy": ("Uruguay", 10),
+    "vc": ("Saint Vincent and the Grenadines", 8),
+    "vn": ("Vietnam", 8),
+}
+DEFAULT_COUNTRY = "uk"
+COUNTRY_LIST = "\n".join(f"{code} = {name}" for code, (name, _) in COUNTRIES.items())
 
 QUICK_PROMPT = (
     "You are a customs classification assistant. "
-    "Given a product description, reply with only its 4-digit HS heading code "
-    "(for example: 6109). Do not add any other text."
+    "Given a product description, reply with its 4-digit HS heading code and a country code, "
+    "separated by a space (for example: 6109 uk). "
+    "Use the country the user names, even if it is short or misspelled (pk, pak and paakistan all mean pk). "
+    f"If the user names no country, use {DEFAULT_COUNTRY}. "
+    "If the user names a country that is not in the list, use none (for example: 8302 none). "
+    "Do not add any other text.\n\n"
+    f"Country codes:\n{COUNTRY_LIST}"
 )
 TOP_CODES_PROMPT = (
     "You are a customs classification assistant. "
-    f"From the list of UK commodity codes, pick the {TOP_N} that best match the product, best match first. "
-    "Reply with only the 10-digit codes, one per line. Do not add any other text."
+    f"From the list of tariff codes, pick the {TOP_N} that best match the product, best match first. "
+    "Reply with only the codes, one per line. Do not add any other text."
 )
 
-SYSTEM_PROMPT = """You are a UK customs classification assistant.
-Find the correct 10-digit UK commodity code for the product the user describes.
+SYSTEM_PROMPT = f"""You are a customs classification assistant.
+Find the correct national tariff code for the product the user describes.
+
+Country:
+- Use the country the user names, even if it is short or misspelled
+  (for example pk, pak and paakistan all mean Pakistan).
+- If the user names no country, keep the country from earlier in the conversation,
+  or use {DEFAULT_COUNTRY} if there is none.
+- If the user asks for a country that is not in the list below, say it is not supported yet.
 
 How to work:
 1. Pick the most likely 4-digit HS heading and call search_hs6 to see its 6-digit codes.
-2. Call search_uk with the best 6-digit code to see the 10-digit UK codes.
+2. Call search_national with the country code and the best 6-digit code to see that country's codes.
 3. If the results don't fit the product, try another heading.
 
 Rules:
@@ -38,12 +116,16 @@ Rules:
 - If the message is not about a product, say you can only help classify products.
 
 When you have the answer, reply in this format:
-Code: <10-digit code>
-Description: <UK description>
-Reason: <one or two sentences>"""
+Country: <country name>
+Code: <national code>
+Description: <description>
+Reason: <one or two sentences>
+
+Supported countries (code = name):
+{COUNTRY_LIST}"""
 
 
-# Search function for fetching HS6 and UK codes from the database.
+# Search functions for fetching HS6 and national codes from the database.
 
 def search_hs6(heading):
     if not (heading.isdigit() and len(heading) == 4):
@@ -58,17 +140,20 @@ def search_hs6(heading):
     )
 
 
-def search_uk(hs6_code):
+def search_national(country, hs6_code):
+    if country not in COUNTRIES:
+        raise ValueError(f"Unknown country code: {country}")
     if not (hs6_code.isdigit() and len(hs6_code) == 6):
         raise ValueError("hs6_code must be exactly 6 digits")
 
-    # UK codes are 10 digits, so 610910 matches 6109100000 to 6109109999
-    start = int(hs6_code) * 10000
-    return fetch_all(
-        "SELECT hs_code, description FROM tariff.uk "
-        "WHERE hs_code BETWEEN %s AND %s ORDER BY hs_code",
-        (start, start + 9999),
-    )
+    # With 10-digit codes, 610910 matches 6109100000 to 6109109999
+    width = 10 ** (COUNTRIES[country][1] - 6)
+    start = int(hs6_code) * width
+    query = sql.SQL(
+        "SELECT hs_code, description FROM tariff.{} "
+        "WHERE hs_code BETWEEN %s AND %s ORDER BY hs_code"
+    ).format(sql.Identifier(country))
+    return fetch_all(query, (start, start + width - 1))
 
 
 # Quick mode 
@@ -82,14 +167,23 @@ def get_heading(query):
         messages=[{"role": "user", "content": query}],
     )
     if response.stop_reason == "refusal":
-        return None
+        return None, DEFAULT_COUNTRY
 
-    reply = "".join(b.text for b in response.content if b.type == "text")
-    match = re.search(r"\b\d{4}\b", reply)
-    return match.group() if match else None
+    # Reply looks like "8302 pk"
+    reply = "".join(b.text for b in response.content if b.type == "text").lower()
+    match = re.search(r"\b(\d{4})\b\s*([a-z]*)", reply)
+    if not match:
+        return None, DEFAULT_COUNTRY
 
-def pick_top_codes(query, uk_codes):
-    code_list = "\n".join(f"{code} - {description}" for code, description in uk_codes.items())
+    heading, country = match.groups()
+    if not country:
+        return heading, DEFAULT_COUNTRY
+    # "none" or any code we don't have means the country isn't supported
+    return heading, country if country in COUNTRIES else None
+
+
+def pick_top_codes(query, codes, digits):
+    code_list = "\n".join(f"{code} - {description}" for code, description in codes.items())
 
     response = client.messages.create(
         model=MODEL,
@@ -102,39 +196,43 @@ def pick_top_codes(query, uk_codes):
 
     # Keep only codes that are really in the list, in Claude's order, no duplicates
     top = []
-    for code in re.findall(r"\b\d{10}\b", reply):
-        if code in uk_codes and code not in top:
+    for code in re.findall(rf"\b\d{{{digits}}}\b", reply):
+        if code in codes and code not in top:
             top.append(code)
     return top[:TOP_N]
 
 
 def quick_search(query):
     """Yield the reply in steps, so the heading shows before the top matches are ready."""
-    heading = get_heading(query)
+    heading, country = get_heading(query)
     if not heading:
         yield "I couldn't find an HS heading for that. Try describing the product in more detail."
         return
-
-    yield f"Heading: {heading}\n\n"
-
-    # Collect every UK code under the heading: code -> description
-    uk_codes = {}
-    for row in search_hs6(heading):
-        for uk in search_uk(f"{row['hs_code']:06d}"):
-            uk_codes[f"{uk['hs_code']:010d}"] = uk["description"]
-
-    if not uk_codes:
-        yield "No UK codes found under this heading."
+    if not country:
+        yield "Sorry, that country isn't in our tariff data yet. Try another country, or leave the country out to get UK codes."
         return
 
-    if len(uk_codes) <= TOP_N:
-        top = list(uk_codes)
+    name, digits = COUNTRIES[country]
+    yield f"Country: {name}\nHeading: {heading}\n\n"
+
+    # Collect every national code under the heading: code -> description
+    codes = {}
+    for row in search_hs6(heading):
+        for national in search_national(country, f"{row['hs_code']:06d}"):
+            codes[f"{national['hs_code']:0{digits}d}"] = national["description"]
+
+    if not codes:
+        yield f"No {name} codes found under this heading."
+        return
+
+    if len(codes) <= TOP_N:
+        top = list(codes)
     else:
-        top = pick_top_codes(query, uk_codes) or list(uk_codes)[:TOP_N]
+        top = pick_top_codes(query, codes, digits) or list(codes)[:TOP_N]
 
     lines = ["Top matches:"]
     for number, code in enumerate(top, 1):
-        lines.append(f"{number}. {code} - {uk_codes[code]}")
+        lines.append(f"{number}. {code} - {codes[code]}")
     yield "\n".join(lines)
 
 
@@ -148,15 +246,18 @@ def search_hs6_tool(heading: str) -> str:
     return "\n".join(lines) or "No codes found."
 
 
-@tool("search_uk")
-def search_uk_tool(hs6_code: str) -> str:
-    """Get all 10-digit UK commodity codes and descriptions under a 6-digit HS code, e.g. 610910."""
-    print(f"  [searching search_uk {hs6_code}]")
-    lines = [f"{row['hs_code']:010d} - {row['description']}" for row in search_uk(hs6_code)]
+@tool("search_national")
+def search_national_tool(country: str, hs6_code: str) -> str:
+    """Get all national tariff codes and descriptions for one country under a 6-digit HS code.
+    country is a code from the supported list, e.g. uk, pk or us. hs6_code is e.g. 610910."""
+    print(f"  [searching search_national {country} {hs6_code}]")
+    rows = search_national(country, hs6_code)
+    digits = COUNTRIES[country][1]
+    lines = [f"{row['hs_code']:0{digits}d} - {row['description']}" for row in rows]
     return "\n".join(lines) or "No codes found."
 
 
-tools = [search_hs6_tool, search_uk_tool]
+tools = [search_hs6_tool, search_national_tool]
 model = ChatAnthropic(model=MODEL, max_tokens=16000,streaming=True).bind_tools(tools)
 
 
