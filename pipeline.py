@@ -12,7 +12,7 @@ from client import client, MODEL
 from db import fetch_all
 
 MAX_TOOL_CALLS = 10
-TOP_N = 2
+TOP_N = 4
 
 # Every country table in the tariff schema: table name -> (country name, digits in its codes)
 COUNTRIES = {
