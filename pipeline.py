@@ -94,6 +94,14 @@ TOP_CODES_PROMPT = (
     "Reply with only the codes, one per line. Do not add any other text."
 )
 
+BEST_MATCH_PROMPT = (
+    "You are a customs classification assistant. "
+    "From the numbered tariff codes, choose the one that best matches the product. "
+    "Reply in exactly this format:\n"
+    "Best: <the code>\n"
+    "Reason: <one or two sentences on why it fits the product better than the other codes>"
+)
+
 SYSTEM_PROMPT = f"""You are a customs classification assistant.
 Find the correct national tariff code for the product the user describes.
 
@@ -202,6 +210,27 @@ def pick_top_codes(query, codes, digits):
     return top[:TOP_N]
 
 
+def pick_best_match(query, top, codes):
+    """Ask Claude which of the top codes fits best. Returns (code, reason), or (None, None)."""
+    code_list = "\n".join(f"{code} - {codes[code]}" for code in top)
+
+    response = client.messages.create(
+        model=MODEL,
+        max_tokens=1024,
+        system=BEST_MATCH_PROMPT,
+        output_config={"effort": "low"},
+        messages=[{"role": "user", "content": f"Product: {query}\n\nCodes:\n{code_list}"}],
+    )
+    reply = "".join(b.text for b in response.content if b.type == "text")
+
+    # Only accept a code that is really one of the top matches
+    best = re.search(r"Best:\s*(\d+)", reply)
+    reason = re.search(r"Reason:\s*(.+)", reply, re.DOTALL)
+    if not best or best.group(1) not in top or not reason:
+        return None, None
+    return best.group(1), reason.group(1).strip()
+
+
 def quick_search(query):
     """Yield the reply in steps, so the heading shows before the top matches are ready."""
     heading, country = get_heading(query)
@@ -234,6 +263,10 @@ def quick_search(query):
     for number, code in enumerate(top, 1):
         lines.append(f"{number}. {code} - {codes[code]}")
     yield "\n".join(lines)
+
+    best, reason = pick_best_match(query, top, codes)
+    if best:
+        yield f"\n\nBest match: {best} - {codes[best]}\nWhy: {reason}"
 
 
 # Deep think
