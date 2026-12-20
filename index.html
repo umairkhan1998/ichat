@@ -3,377 +3,763 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>iBot - Tariff assistant</title>
+  <title>iClassify - Tariff assistant</title>
+  <link rel="icon" href="data:,">
   <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600&display=swap" rel="stylesheet">
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
 
+    :root {
+      --blue: #2563eb;
+      --blue-dark: #1d4fd8;
+      --blue-soft: #eaf0fe;
+      --text: #1d1d2c;
+      --muted: #6b6f80;
+      --border: #e6e7ef;
+      --page: #f6f7fb;
+      --amber-bg: #fffbeb;
+      --amber-border: #f6dfa4;
+      --amber-text: #92400e;
+      --amber-button: #b45309;
+      --mono: ui-monospace, "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+    }
+
     body {
       font-family: "Poppins", system-ui, sans-serif;
-      background: #eef0f6;
-      color: #1d1d2c;
-      min-height: 100vh;
-    }
-
-    /* Widget */
-    .widget {
-      position: fixed;
-      right: 24px;
-      bottom: 24px;
-      width: 360px;
-      height: 640px;
-      max-height: calc(100vh - 48px);
-      display: flex;
-      flex-direction: column;
+      color: var(--text);
       background: #fff;
-      border-radius: 14px;
-      box-shadow: 0 10px 40px rgba(20, 30, 70, 0.18);
+      height: 100vh;
+      display: grid;
+      grid-template-columns: 355px 1fr;
       overflow: hidden;
     }
-    .widget.expanded {
-      right: 0;
-      bottom: 0;
-      width: 100%;
-      height: 100%;
-      max-height: none;
-      border-radius: 0;
-    }
-    /* Keep the chat readable on wide screens */
-    .widget.expanded .welcome,
-    .widget.expanded .messages,
-    .widget.expanded .footer > * {
-      max-width: 760px;
-      margin-left: auto;
-      margin-right: auto;
-    }
-    .widget.hidden { display: none; }
 
-    /* Header */
-    .header {
+    button { font-family: inherit; cursor: pointer; }
+
+    /* ---------- Sidebar ---------- */
+    .sidebar {
       display: flex;
-      align-items: center;
-      gap: 12px;
-      padding: 14px 16px;
-      border-top: 3px solid #0d1b3e;
-      border-bottom: 1px solid #ebecf3;
+      flex-direction: column;
+      min-height: 0;
+      border-right: 1px solid var(--border);
     }
+    .brand { display: flex; align-items: center; gap: 14px; padding: 20px 18px; }
     .avatar {
       flex-shrink: 0;
       display: flex;
       align-items: center;
       justify-content: center;
-      width: 32px;
-      height: 32px;
+      width: 50px;
+      height: 50px;
       border-radius: 50%;
-      background: #2563eb;
+      background: var(--blue);
     }
-    .avatar svg { width: 18px; height: 18px; }
-    .avatar.large { width: 48px; height: 48px; }
-    .avatar.large svg { width: 26px; height: 26px; }
-    .header-text { flex: 1; }
-    .header-title { font-size: 14px; font-weight: 600; }
-    .header-subtitle { font-size: 12px; color: #6b6f80; }
-    .icon-button {
+    .avatar svg { width: 26px; height: 26px; }
+    .avatar.small { width: 30px; height: 30px; }
+    .avatar.small svg { width: 16px; height: 16px; }
+    .avatar.large { width: 70px; height: 70px; }
+    .avatar.large svg { width: 34px; height: 34px; }
+    .brand-title { font-size: 20px; font-weight: 600; line-height: 1.2; }
+    .brand-subtitle { font-size: 15px; color: var(--muted); }
+
+    .new-button {
       display: flex;
-      padding: 6px;
-      border: none;
-      border-radius: 6px;
-      background: none;
-      color: #3d4152;
-      cursor: pointer;
-    }
-    .icon-button:hover { background: #f1f2f7; }
-    .icon-button svg { width: 16px; height: 16px; }
-
-    /* Body */
-    .body {
-      flex: 1;
-      overflow-y: auto;
-      padding: 24px 16px;
-      background: #f6f6fd;
-    }
-
-    /* Welcome screen */
-    .welcome h1 { margin: 18px 0 8px; font-size: 20px; font-weight: 600; }
-    .welcome p { font-size: 13px; line-height: 1.6; color: #4b4f60; }
-    .try-label { margin: 24px 0 10px; font-size: 12px; font-weight: 500; }
-    .suggestion {
-      display: block;
-      width: 100%;
-      margin-bottom: 8px;
-      padding: 12px 14px;
-      border: 1px solid #e4e5ee;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      margin: 4px 15px 0;
+      padding: 13px;
+      border: 1px solid var(--border);
       border-radius: 10px;
       background: #fff;
-      text-align: left;
-      font-family: inherit;
-      cursor: pointer;
+      color: var(--text);
+      font-size: 17px;
+      font-weight: 500;
     }
-    .suggestion:hover { border-color: #2563eb; }
-    .suggestion strong { display: block; font-size: 13px; font-weight: 600; color: #1d1d2c; }
-    .suggestion span { font-size: 11px; color: #6b6f80; }
+    .new-button:hover { border-color: var(--blue); color: var(--blue); }
+    .new-button svg { width: 18px; height: 18px; }
 
-    /* Messages */
-    .messages { display: flex; flex-direction: column; gap: 12px; }
-    .message {
-      max-width: 85%;
-      padding: 10px 14px;
-      border-radius: 12px;
+    .sidebar-scroll { flex: 1; overflow-y: auto; padding: 0 13px 16px; }
+    .section-title {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin: 32px 5px 12px;
       font-size: 13px;
-      line-height: 1.55;
-      white-space: pre-wrap;
-      word-wrap: break-word;
+      font-weight: 600;
+      letter-spacing: 0.08em;
+      color: var(--muted);
+      text-transform: uppercase;
     }
-    .message.user {
-      align-self: flex-end;
-      background: #2563eb;
+    .count {
+      min-width: 24px;
+      padding: 1px 8px;
+      border-radius: 999px;
+      background: #fef3c7;
+      color: var(--amber-text);
+      font-size: 12px;
+      text-align: center;
+    }
+
+    .enquiry {
+      margin-bottom: 10px;
+      padding: 14px 15px;
+      border: 1px solid var(--amber-border);
+      border-radius: 10px;
+      background: var(--amber-bg);
+    }
+    .enquiry.active { box-shadow: 0 0 0 2px var(--amber-button); }
+    .enquiry-title { font-size: 16px; font-weight: 500; }
+    .enquiry-note { margin-top: 2px; font-size: 14px; color: var(--muted); }
+    .enquiry-actions { display: flex; align-items: center; gap: 18px; margin-top: 12px; }
+    .resume-button {
+      padding: 7px 12px;
+      border: none;
+      border-radius: 6px;
+      background: var(--amber-button);
       color: #fff;
-      border-bottom-right-radius: 4px;
+      font-size: 15px;
+      font-weight: 500;
     }
-    .message.bot {
-      align-self: flex-start;
+    .resume-button:hover { background: #92400e; }
+    .dismiss-button { border: none; background: none; color: var(--muted); font-size: 15px; }
+    .dismiss-button:hover { color: var(--text); }
+
+    .recent {
+      display: block;
+      width: 100%;
+      padding: 10px 7px;
+      border: none;
+      border-radius: 8px;
+      background: none;
+      color: var(--text);
+      text-align: left;
+    }
+    .recent:hover, .recent.active { background: var(--page); }
+    .recent-title { font-size: 16px; }
+    .recent-code { margin-top: 2px; font-family: var(--mono); font-size: 14px; color: var(--muted); }
+    .empty-note { padding: 0 7px; font-size: 14px; color: var(--muted); }
+
+    /* ---------- Main column ---------- */
+    .main { display: flex; flex-direction: column; min-height: 0; min-width: 0; }
+
+    .topbar {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      height: 74px;
+      padding: 0 22px 0 30px;
+      border-bottom: 1px solid var(--border);
+    }
+    .topbar-title {
+      flex: 1;
+      overflow: hidden;
+      font-size: 19px;
+      font-weight: 500;
+      white-space: nowrap;
+      text-overflow: ellipsis;
+    }
+    .country-pill {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 13px;
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      font-size: 15px;
+      white-space: nowrap;
+    }
+    .country-pill::before {
+      content: "";
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: #16a34a;
+    }
+
+    .scroll { flex: 1; overflow-y: auto; background: var(--page); }
+
+    /* Welcome screen */
+    .welcome { max-width: 980px; margin: 0 auto; padding: 64px 24px 40px; text-align: center; }
+    .welcome .avatar { margin: 0 auto; }
+    .welcome h1 { margin: 26px 0 14px; font-size: 30px; font-weight: 600; }
+    .welcome-text { max-width: 520px; margin: 0 auto; font-size: 17px; line-height: 1.65; color: var(--muted); }
+
+    .cards {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 16px;
+      margin-top: 36px;
+      text-align: left;
+    }
+    .card {
+      display: flex;
+      align-items: flex-start;
+      gap: 14px;
+      padding: 18px 20px;
+      border: 1px solid var(--border);
+      border-radius: 12px;
       background: #fff;
-      border: 1px solid #e4e5ee;
-      border-bottom-left-radius: 4px;
+      color: var(--text);
+      text-align: left;
     }
-    .message.error { border-color: #f3b4b4; background: #fff5f5; color: #a32020; }
-    .message.typing { color: #6b6f80; font-style: italic; }
-
-    /* Footer */
-    .footer { padding: 14px 16px 12px; border-top: 1px solid #ebecf3; }
-
-    /* Deep think (brain) button */
-    .brain-button {
+    .card:hover { border-color: var(--blue); box-shadow: 0 4px 14px rgba(37, 99, 235, 0.08); }
+    .card-icon {
       flex-shrink: 0;
       display: flex;
       align-items: center;
       justify-content: center;
-      width: 40px;
-      border: 1px solid #d5d7e2;
-      border-radius: 4px;
-      background: #fff;
-      color: #9a9db0;
-      cursor: pointer;
+      width: 42px;
+      height: 42px;
+      border-radius: 9px;
+      background: var(--blue-soft);
+      color: var(--blue);
     }
-    .brain-button svg { width: 20px; height: 20px; }
-    .brain-button:hover { border-color: #2563eb; }
-    .brain-button.active { border-color: #2563eb; background: #e8effd; color: #2563eb; }
-    .input-row { display: flex; gap: 8px; }
-    .input-row input {
-      flex: 1;
-      padding: 10px 12px;
-      border: 1px solid #d5d7e2;
-      border-radius: 4px;
-      font-family: inherit;
-      font-size: 13px;
-      outline: none;
-    }
-    .input-row input:focus { border-color: #2563eb; }
-    .send-button {
-      padding: 0 26px;
-      border: none;
-      border-radius: 4px;
-      background: #2563eb;
-      color: #fff;
-      font-family: inherit;
-      font-size: 14px;
-      font-weight: 500;
-      cursor: pointer;
-    }
-    .send-button:hover { background: #1d4fd8; }
-    .send-button:disabled { background: #93a9e8; cursor: not-allowed; }
-    .disclaimer { margin-top: 10px; font-size: 11px; color: #3d4152; }
+    .card-icon svg { width: 20px; height: 20px; }
+    .card-title { display: block; font-size: 17px; font-weight: 500; }
+    .card-note { display: block; margin-top: 2px; font-size: 15px; color: var(--muted); }
 
-    /* Button to reopen the widget after closing it */
-    .launcher {
-      position: fixed;
-      right: 24px;
-      bottom: 24px;
-      width: 56px;
-      height: 56px;
-      border: none;
+    .steps { display: flex; justify-content: center; flex-wrap: wrap; gap: 28px; margin-top: 34px; }
+    .step { display: flex; align-items: center; gap: 9px; font-size: 15px; color: var(--muted); }
+    .step-number {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: 24px;
+      height: 24px;
       border-radius: 50%;
-      background: #2563eb;
-      box-shadow: 0 6px 20px rgba(37, 99, 235, 0.4);
-      cursor: pointer;
+      background: var(--blue-soft);
+      color: var(--blue);
+      font-size: 12px;
+      font-weight: 600;
     }
-    .launcher svg { width: 28px; height: 28px; }
-    .launcher.hidden { display: none; }
 
-    @media (max-width: 480px) {
-      .widget, .widget.expanded { right: 0; bottom: 0; width: 100%; height: 100%; max-height: none; border-radius: 0; }
+    /* Conversation */
+    .messages {
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+      max-width: 800px;
+      margin: 0 auto;
+      padding: 32px 24px;
+    }
+    .row { display: flex; gap: 10px; align-items: flex-start; }
+    .row.user { justify-content: flex-end; }
+    .bubble {
+      max-width: 85%;
+      padding: 12px 16px;
+      border-radius: 14px;
+      font-size: 15px;
+      line-height: 1.65;
+      white-space: pre-wrap;
+      word-wrap: break-word;
+    }
+    .row.user .bubble { background: var(--blue); color: #fff; border-bottom-right-radius: 4px; }
+    .row.bot .bubble { background: #fff; border: 1px solid var(--border); border-top-left-radius: 4px; }
+    .row.bot .bubble.error { border-color: #f3b4b4; background: #fff5f5; color: #a32020; }
+    .row.bot .bubble.typing { color: var(--muted); font-style: italic; }
+    .bubble .code {
+      padding: 1px 6px;
+      border-radius: 5px;
+      background: var(--blue-soft);
+      color: #1e3a8a;
+      font-family: var(--mono);
+      font-size: 14px;
+    }
+
+    /* ---------- Composer ---------- */
+    .composer-area { padding: 18px 24px 14px; border-top: 1px solid var(--border); }
+    .composer {
+      max-width: 1025px;
+      margin: 0 auto;
+      padding: 14px 18px 12px;
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      background: #fff;
+    }
+    .composer:focus-within { border-color: var(--blue); }
+    .composer textarea {
+      display: block;
+      width: 100%;
+      max-height: 160px;
+      border: none;
+      outline: none;
+      resize: none;
+      font-family: inherit;
+      font-size: 17px;
+      line-height: 1.5;
+      color: var(--text);
+    }
+    .composer textarea::placeholder { color: #9a9db0; }
+    .composer-actions { display: flex; align-items: center; justify-content: space-between; margin-top: 12px; }
+
+    .deep-button {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 7px 12px;
+      border: 1px solid transparent;
+      border-radius: 8px;
+      background: none;
+      color: var(--muted);
+      font-size: 16px;
+    }
+    .deep-button svg { width: 18px; height: 18px; }
+    .deep-button:hover { color: var(--text); }
+    .deep-button.active { border-color: #c9d8fb; background: var(--blue-soft); color: var(--blue); }
+
+    .send-button {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 12px 22px;
+      border: none;
+      border-radius: 10px;
+      background: var(--blue);
+      color: #fff;
+      font-size: 17px;
+      font-weight: 600;
+    }
+    .send-button svg { width: 18px; height: 18px; }
+    .send-button:hover { background: var(--blue-dark); }
+    .send-button:disabled { background: #a9c0f5; cursor: not-allowed; }
+
+    .composer-footer {
+      display: flex;
+      justify-content: space-between;
+      gap: 12px;
+      max-width: 1025px;
+      margin: 10px auto 0;
+      font-size: 14px;
+      color: var(--muted);
+    }
+    kbd {
+      padding: 1px 6px;
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      background: var(--page);
+      font-family: var(--mono);
+      font-size: 13px;
+      color: var(--text);
+    }
+
+    /* While a reply is coming in, switching conversations is paused */
+    body.busy .new-button,
+    body.busy .resume-button,
+    body.busy .dismiss-button,
+    body.busy .recent,
+    body.busy .card { opacity: 0.55; cursor: not-allowed; }
+
+    [hidden] { display: none !important; }
+
+    @media (max-width: 860px) {
+      body { grid-template-columns: 1fr; }
+      .sidebar { display: none; }
+      .cards { grid-template-columns: 1fr; }
+      .composer-footer .keys { display: none; }
     }
   </style>
 </head>
 <body>
-  <div class="widget" id="widget">
-    <div class="header">
+  <aside class="sidebar">
+    <div class="brand">
       <div class="avatar">
         <svg viewBox="0 0 24 24" fill="#fff"><path d="M11 2h2v3h4a3 3 0 0 1 3 3v9a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3V8a3 3 0 0 1 3-3h4V2zM9 10a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zm6 0a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zm-5 5v1.5h4V15h-4zM1 10h2v5H1v-5zm20 0h2v5h-2v-5z"/></svg>
       </div>
-      <div class="header-text">
-        <div class="header-title">iBot</div>
-        <div class="header-subtitle">Tariff assistant</div>
+      <div>
+        <div class="brand-title">iClassify</div>
+        <div class="brand-subtitle">Tariff assistant</div>
       </div>
-      <button class="icon-button" id="expand-button" title="Full screen">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7"/></svg>
-      </button>
-      <button class="icon-button" id="close-button" title="Close">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
-      </button>
     </div>
 
-    <div class="body" id="chat-body">
-      <div class="welcome" id="welcome">
+    <button class="new-button" id="new-button">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+      New classification
+    </button>
+
+    <div class="sidebar-scroll">
+      <div id="open-section" hidden>
+        <div class="section-title">Open enquiries <span class="count" id="open-count">0</span></div>
+        <div id="open-list"></div>
+      </div>
+
+      <div class="section-title">Recent classifications</div>
+      <div id="recent-list"></div>
+    </div>
+  </aside>
+
+  <main class="main">
+    <header class="topbar">
+      <div class="topbar-title" id="topbar-title">New classification</div>
+      <div class="country-pill" id="country-pill">UK Global Tariff</div>
+    </header>
+
+    <div class="scroll" id="scroll">
+      <section class="welcome" id="welcome">
         <div class="avatar large">
           <svg viewBox="0 0 24 24" fill="#fff"><path d="M11 2h2v3h4a3 3 0 0 1 3 3v9a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3V8a3 3 0 0 1 3-3h4V2zM9 10a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zm6 0a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zm-5 5v1.5h4V15h-4zM1 10h2v5H1v-5zm20 0h2v5h-2v-5z"/></svg>
         </div>
-        <h1>Hello, I'm iBot</h1>
-        <p>Ask me about HS codes, duty rates and import measures. Tell me where the goods are going and where they come from.</p>
+        <h1>What are you importing?</h1>
+        <p class="welcome-text">Describe a product and I'll find its commodity code and show you how I got there. UK by default, or name another country.</p>
 
-        <div class="try-label">Try asking</div>
-        <button class="suggestion" data-prompt="Find the HS code for ">
-          <strong>Find an HS code</strong>
-          <span>Describe a product in plain words</span>
-        </button>
-        <button class="suggestion" data-prompt="What is the duty rate for ">
-          <strong>Check a duty rate</strong>
-          <span>Duty and VAT for a code and origin</span>
-        </button>
-        <button class="suggestion" data-prompt="Are there any import controls for ">
-          <strong>Look for import controls</strong>
-          <span>Licences, quotas and trade remedies</span>
-        </button>
-      </div>
+        <div class="cards">
+          <button class="card" data-prompt="Leather seats">
+            <span class="card-icon">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 18v-6a5 5 0 1 1 10 0v6"/><path d="M5 21a1 1 0 0 0 1-1v-1a2 2 0 0 0-4 0v1a1 1 0 0 0 1 1z"/><path d="M21 21a1 1 0 0 0 1-1v-1a2 2 0 0 0-4 0v1a1 1 0 0 0 1 1z"/><path d="M5 18h14"/></svg>
+            </span>
+            <span><span class="card-title">Leather seats</span><span class="card-note">I'll ask what they're for</span></span>
+          </button>
+          <button class="card" data-prompt="Brass cylinder door lock">
+            <span class="card-icon">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
+            </span>
+            <span><span class="card-title">Brass cylinder door lock</span><span class="card-note">Straight to a code</span></span>
+          </button>
+          <button class="card" data-prompt="Rosuvastatin 10 mg tablets">
+            <span class="card-icon">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.5 20.5 3.5 13.5a4.95 4.95 0 1 1 7-7l7 7a4.95 4.95 0 1 1-7 7z"/><path d="m8.5 8.5 7 7"/></svg>
+            </span>
+            <span><span class="card-title">Rosuvastatin 10 mg tablets</span><span class="card-note">Pharmaceuticals, chapter 30</span></span>
+          </button>
+          <button class="card" data-prompt="Steel door hinges in Pakistan">
+            <span class="card-icon">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3a14 14 0 0 1 0 18a14 14 0 0 1 0-18z"/></svg>
+            </span>
+            <span><span class="card-title">Steel door hinges in Pakistan</span><span class="card-note">Name any of our 58 countries</span></span>
+          </button>
+        </div>
 
-      <div class="messages" id="messages"></div>
+        <div class="steps">
+          <div class="step"><span class="step-number">1</span>Describe the product</div>
+          <div class="step"><span class="step-number">2</span>Answer quick questions</div>
+          <div class="step"><span class="step-number">3</span>Get a code you can verify</div>
+        </div>
+      </section>
+
+      <section class="messages" id="messages" hidden></section>
     </div>
 
-    <div class="footer">
-      <form class="input-row" id="chat-form">
-        <input id="message-input" type="text" placeholder="Ask iBot..." autocomplete="off">
-        <button class="brain-button active" id="brain-button" type="button" title="Deep think: on">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M12 5a3 3 0 1 0-5.997.125 4 4 0 0 0-2.526 5.77 4 4 0 0 0 .556 6.588A4 4 0 1 0 12 18Z"/>
-            <path d="M12 5a3 3 0 1 1 5.997.125 4 4 0 0 1 2.526 5.77 4 4 0 0 1-.556 6.588A4 4 0 1 1 12 18Z"/>
-            <path d="M15 13a4.5 4.5 0 0 1-3-4 4.5 4.5 0 0 1-3 4"/>
-            <path d="M12 5v13"/>
-          </svg>
-        </button>
-        <button class="send-button" id="send-button" type="submit">Send</button>
+    <div class="composer-area">
+      <form class="composer" id="composer">
+        <textarea id="input" rows="1" placeholder="Describe a product: what it is, what it's made of, what it's used for..."></textarea>
+        <div class="composer-actions">
+          <button class="deep-button active" id="deep-button" type="button" aria-pressed="true"
+                  title="Deep check asks questions and picks one code. Off gives a quick list of the top matches.">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9.94 14.06 4 20M12 3l1.8 4.6L18.5 9l-4.7 1.4L12 15l-1.8-4.6L5.5 9l4.7-1.4z"/><path d="M19 3v4M17 5h4"/></svg>
+            Deep check
+          </button>
+          <button class="send-button" id="send-button" type="submit" disabled>
+            Send
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+          </button>
+        </div>
       </form>
-      <p class="disclaimer">Answers come from official tariff data. Verify before you file.</p>
+      <div class="composer-footer">
+        <span>Answers come from official tariff data. Verify before you file.</span>
+        <span class="keys"><kbd>Enter</kbd> to send · <kbd>Shift</kbd> + <kbd>Enter</kbd> new line</span>
+      </div>
     </div>
-  </div>
-
-  <button class="launcher hidden" id="launcher" title="Open iBot">
-    <svg viewBox="0 0 24 24" fill="#fff"><path d="M11 2h2v3h4a3 3 0 0 1 3 3v9a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3V8a3 3 0 0 1 3-3h4V2zM9 10a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zm6 0a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zm-5 5v1.5h4V15h-4zM1 10h2v5H1v-5zm20 0h2v5h-2v-5z"/></svg>
-  </button>
+  </main>
 
   <script>
-    const widget = document.getElementById("widget");
-    const launcher = document.getElementById("launcher");
-    const chatBody = document.getElementById("chat-body");
+    const HISTORY_KEY = "iclassify-history";
+
+    const scroll = document.getElementById("scroll");
     const welcome = document.getElementById("welcome");
-    const messages = document.getElementById("messages");
-    const form = document.getElementById("chat-form");
-    const input = document.getElementById("message-input");
+    const messagesBox = document.getElementById("messages");
+    const composer = document.getElementById("composer");
+    const input = document.getElementById("input");
     const sendButton = document.getElementById("send-button");
-    const brainButton = document.getElementById("brain-button");
+    const deepButton = document.getElementById("deep-button");
+    const topbarTitle = document.getElementById("topbar-title");
+    const countryPill = document.getElementById("country-pill");
 
-    let sessionId = null;
-    let deepThink = true;
+    // Each conversation: { id, title, deep, status: "open" | "done", note, code, country, messages: [{ role, text }] }
+    // Chats are temporary: they survive a refresh but are gone when the tab closes
+    localStorage.removeItem(HISTORY_KEY); // clear chats saved by older versions
+    let conversations = JSON.parse(sessionStorage.getItem(HISTORY_KEY) || "[]");
+    let current = null;
+    let deepCheck = true;
+    let busy = false;
 
-    // Brain button: on = asks questions and picks one code, off = quick list of all codes
-    brainButton.addEventListener("click", () => {
-      deepThink = !deepThink;
-      brainButton.classList.toggle("active", deepThink);
-      brainButton.title = deepThink ? "Deep think: on" : "Deep think: off";
-    });
-
-    function addMessage(text, type) {
-      const div = document.createElement("div");
-      div.className = "message " + type;
-      if (type === "bot") {
-        // Escape HTML, then turn **text** into bold
-        const escaped = text
-          .replace(/&/g, "&amp;")
-          .replace(/</g, "&lt;")
-          .replace(/>/g, "&gt;");
-        div.innerHTML = escaped.replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>");
-      } else {
-        div.textContent = text;
-      }
-      messages.appendChild(div);
-      chatBody.scrollTop = chatBody.scrollHeight;
-      return div;
+    function saveHistory() {
+      sessionStorage.setItem(HISTORY_KEY, JSON.stringify(conversations));
     }
 
-    async function sendMessage(text) {
-      welcome.style.display = "none";
-      addMessage(text, "user");
-      const typing = addMessage("iBot is typing...", "bot typing");
+    function shorten(text, length) {
+      text = text.replace(/\s+/g, " ").trim();
+      return text.length > length ? text.slice(0, length - 1).trimEnd() + "…" : text;
+    }
 
-      input.disabled = true;
-      sendButton.disabled = true;
+    function escapeHtml(text) {
+      return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    }
+
+    // Bold the answer labels and show codes in a monospace pill
+    function formatBotText(text) {
+      return escapeHtml(text)
+        .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
+        .replace(/^(Country|Heading|Code|Description|Reason|Top matches):/gm, "<strong>$1:</strong>")
+        .replace(/\b(\d{8,12})\b/g, '<span class="code">$1</span>');
+    }
+
+    // 3004900000 -> 3004 90 00 00
+    function formatCode(code) {
+      return code.slice(0, 4) + code.slice(4).replace(/(\d{1,2})/g, " $1");
+    }
+
+    function countryLabel(name) {
+      return !name || name === "United Kingdom" ? "UK Global Tariff" : name + " tariff";
+    }
+
+    function setDeepCheck(on) {
+      deepCheck = on;
+      deepButton.classList.toggle("active", on);
+      deepButton.setAttribute("aria-pressed", on);
+    }
+
+    function updateSendButton() {
+      sendButton.disabled = busy || !input.value.trim();
+    }
+
+    function setBusy(on) {
+      busy = on;
+      document.body.classList.toggle("busy", on);
+      updateSendButton();
+    }
+
+    function autoGrow() {
+      input.style.height = "auto";
+      input.style.height = Math.min(input.scrollHeight, 160) + "px";
+    }
+
+    // ---------- Showing a conversation ----------
+
+    function addBubble(role, text, extraClass = "") {
+      const row = document.createElement("div");
+      row.className = "row " + role;
+      if (role === "bot") {
+        row.innerHTML = '<div class="avatar small"><svg viewBox="0 0 24 24" fill="#fff"><path d="M11 2h2v3h4a3 3 0 0 1 3 3v9a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3V8a3 3 0 0 1 3-3h4V2zM9 10a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zm6 0a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zm-5 5v1.5h4V15h-4z"/></svg></div>';
+      }
+      const bubble = document.createElement("div");
+      bubble.className = ("bubble " + extraClass).trim();
+      if (role === "bot") {
+        bubble.innerHTML = formatBotText(text);
+      } else {
+        bubble.textContent = text;
+      }
+      row.appendChild(bubble);
+      messagesBox.appendChild(row);
+      scroll.scrollTop = scroll.scrollHeight;
+      return { row, bubble };
+    }
+
+    function renderHeader() {
+      topbarTitle.textContent = current ? current.title : "New classification";
+      countryPill.textContent = countryLabel(current && current.country);
+    }
+
+    function renderConversation() {
+      messagesBox.innerHTML = "";
+      const hasMessages = current && current.messages.length > 0;
+      welcome.hidden = hasMessages;
+      messagesBox.hidden = !hasMessages;
+      if (hasMessages) {
+        current.messages.forEach((m) => addBubble(m.role, m.text));
+      }
+      renderHeader();
+      renderSidebar();
+    }
+
+    // ---------- Sidebar ----------
+
+    function renderSidebar() {
+      const open = conversations.filter((c) => c.status === "open");
+      const done = conversations.filter((c) => c.status === "done");
+
+      document.getElementById("open-section").hidden = open.length === 0;
+      document.getElementById("open-count").textContent = open.length;
+
+      const openList = document.getElementById("open-list");
+      openList.innerHTML = "";
+      open.forEach((conv) => {
+        const card = document.createElement("div");
+        card.className = "enquiry" + (conv === current ? " active" : "");
+        card.innerHTML = `
+          <div class="enquiry-title"></div>
+          <div class="enquiry-note"></div>
+          <div class="enquiry-actions">
+            <button class="resume-button">Resume</button>
+            <button class="dismiss-button">Dismiss</button>
+          </div>`;
+        card.querySelector(".enquiry-title").textContent = conv.title;
+        card.querySelector(".enquiry-note").textContent = conv.note;
+        card.querySelector(".resume-button").addEventListener("click", () => openConversation(conv));
+        card.querySelector(".dismiss-button").addEventListener("click", () => dismissConversation(conv));
+        openList.appendChild(card);
+      });
+
+      const recentList = document.getElementById("recent-list");
+      recentList.innerHTML = "";
+      if (done.length === 0) {
+        recentList.innerHTML = '<p class="empty-note">No classifications yet.</p>';
+      }
+      done.forEach((conv) => {
+        const item = document.createElement("button");
+        item.className = "recent" + (conv === current ? " active" : "");
+        item.innerHTML = '<div class="recent-title"></div><div class="recent-code"></div>';
+        item.querySelector(".recent-title").textContent = conv.title;
+        item.querySelector(".recent-code").textContent = formatCode(conv.code);
+        item.addEventListener("click", () => openConversation(conv));
+        recentList.appendChild(item);
+      });
+    }
+
+    function openConversation(conv) {
+      if (busy) return;
+      current = conv;
+      setDeepCheck(conv.deep);
+      renderConversation();
+      input.focus();
+    }
+
+    function newClassification() {
+      if (busy) return;
+      current = null;
+      renderConversation();
+      input.focus();
+    }
+
+    function dismissConversation(conv) {
+      if (busy) return;
+      conversations = conversations.filter((c) => c !== conv);
+      saveHistory();
+      if (conv.id) fetch("/chat/" + conv.id, { method: "DELETE" }).catch(() => {});
+      if (conv === current) {
+        newClassification();
+      } else {
+        renderSidebar();
+      }
+    }
+
+    // After each reply, work out whether the conversation has a code or is waiting on the user
+    function updateStatus(conv, reply) {
+      const country = reply.match(/^Country:\s*(.+)$/m);
+      if (country) conv.country = country[1].replace(/\s*\(.*\)\s*$/, "").trim();
+
+      const code = reply.match(/^Code:\s*(\d{6,12})/m) || reply.match(/^1\.\s*(\d{6,12})/m);
+      if (code) {
+        conv.status = "done";
+        conv.code = code[1];
+      } else {
+        conv.status = "open";
+        conv.note = shorten(reply.split(/(?<=[.?!])\s/)[0], 44);
+      }
+    }
+
+    // ---------- Sending ----------
+
+    async function sendMessage(text) {
+      if (busy) return;
+      setBusy(true);
+
+      if (!current) {
+        current = { id: null, title: shorten(text, 40), deep: deepCheck, status: "open", note: "", code: "", country: "", messages: [] };
+      }
+      const conv = current;
+      conv.deep = deepCheck;
+
+      welcome.hidden = true;
+      messagesBox.hidden = false;
+      renderHeader();
+      conv.messages.push({ role: "user", text });
+      addBubble("user", text);
+      const typing = addBubble("bot", deepCheck ? "Checking the tariff..." : "Looking up the top matches...", "typing");
 
       try {
         const response = await fetch("/chat", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ message: text, session_id: sessionId, deep_think: deepThink }),
+          body: JSON.stringify({ message: text, session_id: conv.id, deep_think: deepCheck }),
         });
-        const data = await response.json();
-
         if (!response.ok) {
+          const data = await response.json().catch(() => ({}));
           throw new Error(typeof data.detail === "string" ? data.detail : "Something went wrong.");
         }
 
-        sessionId = data.session_id;
-        typing.remove();
-        addMessage(data.reply, "bot");
+        conv.id = response.headers.get("X-Session-Id");
+
+        // Show the reply piece by piece as it arrives
+        const reader = response.body.getReader();
+        const decoder = new TextDecoder();
+        let reply = "";
+        let botBubble = null;
+
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          reply += decoder.decode(value, { stream: true });
+
+          if (!botBubble) {
+            typing.row.remove();
+            botBubble = addBubble("bot", "").bubble;
+          }
+          botBubble.innerHTML = formatBotText(reply);
+          scroll.scrollTop = scroll.scrollHeight;
+        }
+
+        if (!botBubble) throw new Error("No reply received.");
+
+        conv.messages.push({ role: "bot", text: reply });
+        updateStatus(conv, reply);
+        if (!conversations.includes(conv)) conversations.unshift(conv);
+        saveHistory();
       } catch (error) {
-        typing.remove();
-        addMessage("Error: " + error.message, "bot error");
+        typing.row.remove();
+        addBubble("bot", "Error: " + error.message, "error");
       } finally {
-        input.disabled = false;
-        sendButton.disabled = false;
+        setBusy(false);
+        if (conv === current) renderHeader();
+        renderSidebar();
         input.focus();
       }
     }
 
-    form.addEventListener("submit", (event) => {
+    // ---------- Events ----------
+
+    composer.addEventListener("submit", (event) => {
       event.preventDefault();
       const text = input.value.trim();
-      if (!text) return;
+      if (!text || busy) return;
       input.value = "";
+      autoGrow();
+      updateSendButton();
       sendMessage(text);
     });
 
-    // Suggestion cards fill the input so the user can finish the sentence
-    document.querySelectorAll(".suggestion").forEach((card) => {
-      card.addEventListener("click", () => {
-        input.value = card.dataset.prompt;
-        input.focus();
-      });
+    // Enter sends, Shift + Enter adds a new line
+    input.addEventListener("keydown", (event) => {
+      if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
+        event.preventDefault();
+        composer.requestSubmit();
+      }
     });
 
-    const expandButton = document.getElementById("expand-button");
-    expandButton.addEventListener("click", () => {
-      const isFullScreen = widget.classList.toggle("expanded");
-      expandButton.title = isFullScreen ? "Exit full screen" : "Full screen";
+    input.addEventListener("input", () => {
+      autoGrow();
+      updateSendButton();
     });
 
-    document.getElementById("close-button").addEventListener("click", () => {
-      widget.classList.add("hidden");
-      launcher.classList.remove("hidden");
+    deepButton.addEventListener("click", () => setDeepCheck(!deepCheck));
+    document.getElementById("new-button").addEventListener("click", newClassification);
+
+    // Example cards send their product straight away
+    document.querySelectorAll(".card").forEach((card) => {
+      card.addEventListener("click", () => sendMessage(card.dataset.prompt));
     });
 
-    launcher.addEventListener("click", () => {
-      launcher.classList.add("hidden");
-      widget.classList.remove("hidden");
-      input.focus();
-    });
+    renderConversation();
+    input.focus();
   </script>
 </body>
 </html>

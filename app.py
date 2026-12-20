@@ -1,8 +1,8 @@
 import uuid
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException
-from fastapi.responses import FileResponse
+from fastapi import FastAPI
+from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
 from pipeline import ask_claude, quick_search
@@ -19,42 +19,38 @@ class ChatRequest(BaseModel):
     deep_think: bool = True
 
 
-class ChatResponse(BaseModel):
-    session_id: str
-    reply: str
-
-
 @app.get("/")
 def home():
     return FileResponse(Path(__file__).parent / "index.html")
 
 
-@app.post("/chat", response_model=ChatResponse)
-def chat(request: ChatRequest):
-    session_id = request.session_id or str(uuid.uuid4())
-
-    # Quick mode: heading from Claude, then list every HS6 and UK code under it.
-    # It is one-shot, so it doesn't use or change the conversation.
+def stream_reply(request, session_id):
+    # Quick mode is one-shot, so it doesn't use or change the conversation
     if not request.deep_think:
         try:
-            reply = quick_search(request.message)
+            yield from quick_search(request.message)
         except Exception as e:
-            raise HTTPException(status_code=500, detail=str(e))
-        return ChatResponse(session_id=session_id, reply=reply)
+            yield f"\n\nError: {e}"
+        return
 
-    messages = sessions.setdefault(session_id, [])
-
-    start = len(messages)
-    messages.append({"role": "user", "content": request.message})
-
+    # Work on a copy and save it only when the whole turn succeeds
+    messages = sessions.get(session_id, []) + [{"role": "user", "content": request.message}]
     try:
-        reply = ask_claude(messages)
+        yield from ask_claude(messages)
     except Exception as e:
-        # Remove this failed turn so the conversation stays valid
-        del messages[start:]
-        raise HTTPException(status_code=500, detail=str(e))
+        yield f"\n\nError: {e}"
+        return
+    sessions[session_id] = messages
 
-    return ChatResponse(session_id=session_id, reply=reply)
+
+@app.post("/chat")
+def chat(request: ChatRequest):
+    session_id = request.session_id or str(uuid.uuid4())
+    return StreamingResponse(
+        stream_reply(request, session_id),
+        media_type="text/plain; charset=utf-8",
+        headers={"X-Session-Id": session_id},
+    )
 
 
 @app.delete("/chat/{session_id}")
